@@ -2,7 +2,7 @@
   "packageManager": "pnpm@10.28.2",
   "scripts": {
     "build": "node src/build.js",
-    "check": "node --check src/build.js && node --check src/theme.js && node --check src/layout.js && node --check src/components.js && node --check src/verify.js && node --check src/graphics/infographic-renderer.js",
+    "check": "node --check src/build.js && node --check src/theme.js && node --check src/layout.js && node --check src/components.js && node --check src/component-smoke-test.js && node --check src/verify.js && node --check src/graphics/infographic-renderer.js && node src/component-smoke-test.js",
     "verify": "node src/verify.js"
   },
   "dependencies": {

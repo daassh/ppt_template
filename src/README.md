@@ -2,15 +2,17 @@
 
 这里放 PPT 生成和验证代码。
 
-当前结构：
+## 代码结构边界
 
-- `build.js`：默认生成入口。新任务可以改写这里，或拆分到 `slides/` 后由这里调度。
+- `build.js`：默认生成入口，只负责创建 PPT、读取配置、调用页面模块和写出文件。
 - `theme.js`：颜色、字体、页面尺寸、页脚区域和稳定形状名。
-- `layout.js`：安全区、网格、行列、等比 contain 等布局工具。
+- `layout.js`：安全区、网格、行列、等比缩放和布局辅助函数。
 - `components.js`：标题、页脚来源、页码、卡片、数据块、信息图和引用台账组件。
-- `assets.js` / `visual-assets.js`（可选）：统一管理真实资料图、图标库 SVG/PNG、程序化装饰、AI 生成示意图、HTML/CSS 渲染图片的选择、缓存和插入。
 - `graphics/`：AntV Infographic 信息图渲染能力，输出 PNG/SVG 后插入 PPT。
 - `verify.js`：PPTX 结构检查、PowerPoint 预览导出和 QA 日志入口。
+- `slides/`、`content/`、`assets.js` / `visual-assets.js`：用于正式项目拆分页面、内容和视觉资产。
+
+维护时请把 `build.js` 当作总控入口，不要把整套页面内容堆在这里。页面函数、大段业务文案、长表格数据和一次性主题逻辑应拆到 `slides/` 或 `content/`。
 
 常用命令：
 
@@ -20,16 +22,43 @@ pnpm run build
 pnpm run verify
 ```
 
-## 内置信息图能力
+## 已有代码护栏
 
-模板已内置 AntV Infographic，用于生成复杂流程图、时间线、对比图、架构图、分层模型和数据叙事页。PptxGenJS 仍是主 PPT 生成框架，负责页面、标题、正文、页脚、来源脚注和最终 PPTX 输出。
+当前已落地的生成期护栏：
 
-信息图默认渲染为 PNG 后插入 PPT，以保证 PowerPoint 兼容性。SVG 可以作为开发调试或后续增强，但交付前必须用 PowerPoint 导出预览复查。
+- `components.js`
+  - 页脚区边界检查：卡片、统计块、原生图片、信息图 box 不得侵入页脚来源区。
+  - 信息图来源映射文本检查：信息图文案不得出现“对应第X条”“对应来源”“依据××条”等文字。
+- `layout.js`
+  - 正尺寸和正 box 校验：基础布局函数禁止非正值宽高。
+  - 等比 contain 计算：插图按比例放入目标区域，避免显式拉伸。
 
-## 视觉增强
+这些护栏属于生成失败条件，命中时应直接报错，而不是继续输出存在明显问题的 PPT。
 
-生成页面时不应只堆文字。正文页优先使用 `resources/` 中的真实图片、截图、图表和 Logo；没有合适资料图时，使用统一风格图标、程序化 SVG/PNG 装饰、数据卡或 HTML/CSS 渲染模块增强页面。封面、章节页、过渡页和结束页可以少量使用 AI 生成示意图或抽象背景。
+## 仍依赖人工 QA 的部分
 
-图标库 SVG（例如 Lucide）进入 PPT 前优先渲染为 PNG，再通过 PptxGenJS `slide.addImage()` 插入，避免 PowerPoint 版本差异导致 SVG 线条、颜色或导出预览异常。AI 生成图片只能作为示意、氛围或背景，不能替代医学、政策、标准、数据或真实案例证据。
+以下问题目前仍主要依赖 PowerPoint 导出预览和人工复查：
 
-普通用户不需要手动执行 `pnpm add`。维护者升级依赖或调整 `src/graphics/` 后，需要用真实 PPT 生成任务重新验证信息图渲染，并完成 PowerPoint 预览 QA。
+- 文字遮挡、裁切、过度换行
+- 多行标题导致的局部布局失衡
+- 模块之间的视觉碰撞或留白不足
+- 图片或信息图内部文字过小
+- 低对比、风格不统一、装饰过多
+- 引用脚注是否足够具体且适配当前页面
+
+这些检查项由 `verify.js` 产出 QA 清单，最终以 PowerPoint 预览结果为准。
+
+## 规则落地矩阵
+
+| 规则 | 分类 | 落地方式 | 当前状态 |
+| --- | --- | --- | --- |
+| 来源不得写入信息图内部 | 内容与引用 | Build guard | 已实现 |
+| 正文不得侵入页脚区 | 页面生成与版式 | Build guard | 已实现 |
+| 图片/信息图必须等比缩放 | 页面生成与版式 | Layout helper + Verify checklist | 部分实现 |
+| 字号下限 | 页面生成与版式 | Doc only + Verify checklist | 依赖人工 QA |
+| 标题/正文/页脚层级 | 页面生成与版式 | Doc only + Verify checklist | 依赖人工 QA |
+| 卡片等宽等高等间距 | 页面生成与版式 | Layout helper + Verify checklist | 部分实现 |
+| 多行标题触发布局重算 | 页面生成与版式 | Doc only + Verify checklist | 未代码化 |
+| 复杂页型优先使用信息图 | 信息图与视觉增强 | Doc only + Verify checklist | 依赖人工 QA |
+
+新增规则时，必须先把它放进这张矩阵，明确它属于哪一类、由谁执行、当前是否已有代码护栏。

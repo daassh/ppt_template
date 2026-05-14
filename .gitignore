@@ -1,0 +1,5 @@
+node_modules/
+output/*.pptx
+workspace/preview/
+workspace/unpacked/
+workspace/logs/*.md

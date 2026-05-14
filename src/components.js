@@ -1,7 +1,44 @@
 const path = require('node:path');
 const { COLORS, FONTS, FONT_SIZE, FOOTER, SAFE, SHAPES, SLIDE } = require('./theme');
-const { assertPositiveBox, fitContain } = require('./layout');
+const { assertPositiveBox, fitContain, hasPositiveBox } = require('./layout');
 const { renderInfographic, renderSizeForPptBox } = require('./graphics/infographic-renderer');
+
+const INFOGRAPHIC_SOURCE_TEXT_PATTERN = /(对应第[\d.]+条|对应来源|依据第?[\d.]+条|依据.+?条)/;
+
+function innerBox(box, paddingX, yOffset, height, label) {
+  const next = {
+    x: box.x + paddingX,
+    y: box.y + yOffset,
+    w: box.w - paddingX * 2,
+    h: height,
+  };
+  if (!hasPositiveBox(next)) return null;
+  return assertPositiveBox(next, label);
+}
+
+function addTextIfRoom(slide, text, box, options) {
+  if (!text || !hasPositiveBox(box)) return false;
+  slide.addText(text, { ...box, ...options });
+  return true;
+}
+
+function assertBoxAboveFooter(box, label) {
+  assertPositiveBox(box, label);
+  const footerTop = FOOTER.y - 0.1;
+  const boxBottom = box.y + box.h;
+  if (boxBottom > footerTop) {
+    throw new Error(`${label} overlaps footer zone: bottom=${boxBottom.toFixed(2)}, footerTop=${footerTop.toFixed(2)}`);
+  }
+  return box;
+}
+
+function assertInfographicSourcePolicy(text, label = 'infographic text') {
+  if (!text) return;
+  const match = String(text).match(INFOGRAPHIC_SOURCE_TEXT_PATTERN);
+  if (match) {
+    throw new Error(`${label} contains source-mapping text "${match[0]}". Put source mapping only in footer or reference ledger.`);
+  }
+}
 
 function addTitle(slide, title, subtitle) {
   slide.addText(title, {
@@ -70,7 +107,7 @@ function addPageNumber(slide, page, total) {
 }
 
 function addCard(slide, box, options = {}) {
-  assertPositiveBox(box, 'card box');
+  assertBoxAboveFooter(box, 'card box');
   slide.addShape(SHAPES.roundRect, {
     ...box,
     rectRadius: 0.08,
@@ -79,11 +116,7 @@ function addCard(slide, box, options = {}) {
   });
 
   if (options.kicker) {
-    slide.addText(options.kicker, {
-      x: box.x + 0.18,
-      y: box.y + 0.16,
-      w: box.w - 0.36,
-      h: 0.18,
+    addTextIfRoom(slide, options.kicker, innerBox(box, 0.18, 0.16, 0.18, 'card kicker box'), {
       fontFace: FONTS.body,
       fontSize: options.kickerSize ?? FONT_SIZE.bodySmall,
       color: options.accent || COLORS.blue,
@@ -94,11 +127,7 @@ function addCard(slide, box, options = {}) {
   }
 
   if (options.title) {
-    slide.addText(options.title, {
-      x: box.x + 0.18,
-      y: box.y + (options.kicker ? 0.42 : 0.22),
-      w: box.w - 0.36,
-      h: 0.32,
+    addTextIfRoom(slide, options.title, innerBox(box, 0.18, options.kicker ? 0.42 : 0.22, 0.32, 'card title box'), {
       fontFace: FONTS.head,
       fontSize: options.titleSize ?? FONT_SIZE.cardTitle,
       color: COLORS.text,
@@ -109,11 +138,13 @@ function addCard(slide, box, options = {}) {
   }
 
   if (options.body) {
-    slide.addText(options.body, {
-      x: box.x + 0.18,
-      y: box.y + (options.kicker ? 0.82 : 0.62),
-      w: box.w - 0.36,
-      h: box.h - (options.kicker ? 0.98 : 0.78),
+    addTextIfRoom(slide, options.body, innerBox(
+      box,
+      0.18,
+      options.kicker ? 0.82 : 0.62,
+      box.h - (options.kicker ? 0.98 : 0.78),
+      'card body box',
+    ), {
       fontFace: FONTS.body,
       fontSize: options.bodySize ?? FONT_SIZE.bodySmall,
       color: COLORS.muted,
@@ -121,23 +152,19 @@ function addCard(slide, box, options = {}) {
       margin: 0.02,
       fit: 'shrink',
       valign: 'mid',
-    });
+  });
   }
 }
 
 function addStat(slide, box, value, label, options = {}) {
-  assertPositiveBox(box, 'stat box');
+  assertBoxAboveFooter(box, 'stat box');
   slide.addShape(SHAPES.roundRect, {
     ...box,
     rectRadius: 0.08,
     fill: { color: options.fill || COLORS.panel },
     line: { color: options.line || COLORS.faint, pt: 0.6 },
   });
-  slide.addText(String(value), {
-    x: box.x + 0.16,
-    y: box.y + 0.2,
-    w: box.w - 0.32,
-    h: box.h * 0.45,
+  addTextIfRoom(slide, String(value), innerBox(box, 0.16, 0.2, box.h * 0.45, 'stat value box'), {
     fontFace: FONTS.head,
     fontSize: options.valueSize ?? FONT_SIZE.stat,
     bold: true,
@@ -145,11 +172,7 @@ function addStat(slide, box, value, label, options = {}) {
     margin: 0,
     fit: 'shrink',
   });
-  slide.addText(label, {
-    x: box.x + 0.16,
-    y: box.y + box.h * 0.62,
-    w: box.w - 0.32,
-    h: box.h * 0.25,
+  addTextIfRoom(slide, label, innerBox(box, 0.16, box.h * 0.62, box.h * 0.25, 'stat label box'), {
     fontFace: FONTS.body,
     fontSize: options.labelSize ?? FONT_SIZE.bodySmall,
     color: COLORS.muted,
@@ -159,14 +182,16 @@ function addStat(slide, box, value, label, options = {}) {
 }
 
 function addNativeImage(slide, imagePath, box, sourceSize) {
-  assertPositiveBox(box, 'image box');
+  assertBoxAboveFooter(box, 'image box');
   const placement = sourceSize ? fitContain({ w: sourceSize.width, h: sourceSize.height }, box) : box;
   slide.addImage({ path: imagePath, ...placement });
   return placement;
 }
 
 async function addInfographic(slide, box, options) {
-  assertPositiveBox(box, 'infographic box');
+  assertBoxAboveFooter(box, 'infographic box');
+  assertInfographicSourcePolicy(options?.syntax, 'infographic syntax');
+  assertInfographicSourcePolicy(JSON.stringify(options?.infographicOptions || {}), 'infographic options');
   const size = renderSizeForPptBox(box, options?.pxPerInch || 160);
   const outputPath = options.outputPath || path.join(
     'workspace',
@@ -220,4 +245,6 @@ module.exports = {
   addSourceFooter,
   addStat,
   addTitle,
+  assertBoxAboveFooter,
+  assertInfographicSourcePolicy,
 };
