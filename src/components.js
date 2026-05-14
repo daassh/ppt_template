@@ -1,6 +1,13 @@
 const path = require('node:path');
 const { COLORS, FONTS, FONT_SIZE, FOOTER, SAFE, SHAPES, SLIDE } = require('./theme');
-const { assertPositiveBox, fitContain, hasPositiveBox } = require('./layout');
+const {
+  assertBoxContains,
+  assertPositiveBox,
+  fitContain,
+  hasPositiveBox,
+  markerTextRow,
+  railLayout,
+} = require('./layout');
 const { renderInfographic, renderSizeForPptBox } = require('./graphics/infographic-renderer');
 
 const INFOGRAPHIC_SOURCE_TEXT_PATTERN = /(对应第[\d.]+条|对应来源|依据第?[\d.]+条|依据.+?条)/;
@@ -30,6 +37,23 @@ function assertBoxAboveFooter(box, label) {
     throw new Error(`${label} overlaps footer zone: bottom=${boxBottom.toFixed(2)}, footerTop=${footerTop.toFixed(2)}`);
   }
   return box;
+}
+
+function assertContainedInParent(parent, child, label) {
+  try {
+    return assertBoxContains(parent, child, label);
+  } catch (error) {
+    throw new Error(`${label} exceeds its container. ${error.message}`);
+  }
+}
+
+function boxIfContained(parent, child, label) {
+  if (!child || !hasPositiveBox(child)) return null;
+  try {
+    return assertContainedInParent(parent, child, label);
+  } catch {
+    return null;
+  }
 }
 
 function assertInfographicSourcePolicy(text, label = 'infographic text') {
@@ -115,8 +139,34 @@ function addCard(slide, box, options = {}) {
     line: { color: options.line || COLORS.faint, pt: options.linePt ?? 0.7 },
   });
 
+  const rail = options.rail
+    ? railLayout(box, {
+      side: options.rail.side || 'left',
+      railW: options.rail.width ?? 0.16,
+      gap: options.rail.gap ?? 0.16,
+      paddingX: options.rail.paddingX ?? 0.16,
+      paddingY: options.rail.paddingY ?? 0.14,
+    })
+    : null;
+
+  if (rail) {
+    slide.addShape(SHAPES.roundRect, {
+      ...rail.railBox,
+      rectRadius: Math.min(0.06, rail.railBox.w / 2),
+      fill: { color: options.rail.color || options.accent || COLORS.blue },
+      line: { color: options.rail.color || options.accent || COLORS.blue, pt: 0 },
+    });
+  }
+
+  const textContainer = rail ? rail.contentBox : box;
+
   if (options.kicker) {
-    addTextIfRoom(slide, options.kicker, innerBox(box, 0.18, 0.16, 0.18, 'card kicker box'), {
+    const kickerBox = boxIfContained(
+      textContainer,
+      innerBox(textContainer, rail ? 0 : 0.18, rail ? 0.02 : 0.16, 0.18, 'card kicker box'),
+      'card kicker box',
+    );
+    addTextIfRoom(slide, options.kicker, kickerBox, {
       fontFace: FONTS.body,
       fontSize: options.kickerSize ?? FONT_SIZE.bodySmall,
       color: options.accent || COLORS.blue,
@@ -127,7 +177,18 @@ function addCard(slide, box, options = {}) {
   }
 
   if (options.title) {
-    addTextIfRoom(slide, options.title, innerBox(box, 0.18, options.kicker ? 0.42 : 0.22, 0.32, 'card title box'), {
+    const titleBox = boxIfContained(
+      textContainer,
+      innerBox(
+        textContainer,
+        rail ? 0 : 0.18,
+        options.kicker ? (rail ? 0.3 : 0.42) : (rail ? 0.1 : 0.22),
+        0.32,
+        'card title box',
+      ),
+      'card title box',
+    );
+    addTextIfRoom(slide, options.title, titleBox, {
       fontFace: FONTS.head,
       fontSize: options.titleSize ?? FONT_SIZE.cardTitle,
       color: COLORS.text,
@@ -138,13 +199,18 @@ function addCard(slide, box, options = {}) {
   }
 
   if (options.body) {
-    addTextIfRoom(slide, options.body, innerBox(
-      box,
-      0.18,
-      options.kicker ? 0.82 : 0.62,
-      box.h - (options.kicker ? 0.98 : 0.78),
+    const bodyBox = boxIfContained(
+      textContainer,
+      innerBox(
+        textContainer,
+        rail ? 0 : 0.18,
+        options.kicker ? (rail ? 0.7 : 0.82) : (rail ? 0.5 : 0.62),
+        textContainer.h - (options.kicker ? (rail ? 0.78 : 0.98) : (rail ? 0.58 : 0.78)),
+        'card body box',
+      ),
       'card body box',
-    ), {
+    );
+    addTextIfRoom(slide, options.body, bodyBox, {
       fontFace: FONTS.body,
       fontSize: options.bodySize ?? FONT_SIZE.bodySmall,
       color: COLORS.muted,
@@ -154,6 +220,45 @@ function addCard(slide, box, options = {}) {
       valign: 'mid',
   });
   }
+}
+
+function addMarkerTextRow(slide, box, options = {}) {
+  assertBoxAboveFooter(box, 'marker text row box');
+  const layout = markerTextRow(box, options.layout || {});
+  if (options.markerShape !== false) {
+    slide.addShape(options.markerShape || SHAPES.ellipse, {
+      ...layout.markerBox,
+      fill: { color: options.markerFill || options.accent || COLORS.blue },
+      line: { color: options.markerLine || options.markerFill || options.accent || COLORS.blue, pt: options.markerLinePt ?? 0 },
+    });
+  }
+  if (options.markerText) {
+    slide.addText(String(options.markerText), {
+      ...layout.markerBox,
+      fontFace: FONTS.head,
+      fontSize: options.markerFontSize ?? FONT_SIZE.body,
+      bold: true,
+      color: options.markerTextColor || COLORS.white,
+      margin: 0,
+      align: 'center',
+      valign: 'mid',
+      fit: 'shrink',
+    });
+  }
+  if (options.text) {
+    slide.addText(options.text, {
+      ...layout.textBox,
+      fontFace: options.fontFace || FONTS.body,
+      fontSize: options.fontSize ?? FONT_SIZE.body,
+      bold: !!options.bold,
+      color: options.color || COLORS.text,
+      margin: options.margin ?? 0,
+      valign: 'mid',
+      fit: options.fit || 'shrink',
+      breakLine: options.breakLine ?? false,
+    });
+  }
+  return layout;
 }
 
 function addStat(slide, box, value, label, options = {}) {
@@ -239,6 +344,7 @@ function addReferenceLedgerSlide(pptx, entries) {
 module.exports = {
   addCard,
   addInfographic,
+  addMarkerTextRow,
   addNativeImage,
   addPageNumber,
   addReferenceLedgerSlide,
