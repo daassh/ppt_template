@@ -54,6 +54,8 @@ pnpm run verify
 | --- | --- | --- | --- |
 | 来源不得写入信息图内部 | 内容与引用 | Build guard | 已实现 |
 | 正文不得侵入页脚区 | 页面生成与版式 | Build guard | 已实现 |
+| 页数由资料密度决定，不得硬凑页数 | 页面生成与版式 | Doc only + Verify checklist | 依赖人工 QA |
+| 资料过多时必须拆页，不得压缩字号硬塞 | 页面生成与版式 | Doc only + Verify checklist | 依赖人工 QA |
 | 图片/信息图必须等比缩放 | 页面生成与版式 | Layout helper + Verify checklist | 部分实现 |
 | 字号下限 | 页面生成与版式 | Doc only + Verify checklist | 依赖人工 QA |
 | 标题/正文/页脚层级 | 页面生成与版式 | Doc only + Verify checklist | 依赖人工 QA |
